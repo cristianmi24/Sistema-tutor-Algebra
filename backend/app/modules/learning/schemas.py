@@ -134,6 +134,7 @@ class SessionSummaryOut(BaseModel):
     ended_at: datetime | None
     status: str
     task_count: int
+    curriculum_module: int | None = None
     completed_count: int
     interaction_count: int
     help_count: int

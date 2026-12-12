@@ -5,6 +5,7 @@ import { Alert, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/design-s
 import { errorMessage } from "@/lib/api";
 
 import { researchApi, researchQueryKeys } from "../api";
+import { AssessmentThresholds } from "../components/AssessmentThresholds";
 
 export function ResearcherDashboardPage() {
   const participants = useQuery({ queryKey: researchQueryKeys.participants, queryFn: researchApi.participants });
@@ -61,6 +62,7 @@ export function ResearcherDashboardPage() {
           </div>
         )}
       </Card>
+      <AssessmentThresholds />
     </>
   );
 }

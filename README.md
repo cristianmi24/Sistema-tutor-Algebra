@@ -1,12 +1,14 @@
 # STI-GA · Sistema Tutor Inteligente para la Generalización Algebraica
 
-Plataforma web de **investigación educativa** con un **Sistema Tutor Inteligente adaptativo** para estudiantes de 7.º, 8.º y 9.º (12–15 años). Dominio inicial: generalización algebraica (patrones, relaciones recursivas y funcionales, representaciones, justificación y transferencia).
+Plataforma web de **investigación educativa** con un **Sistema Tutor Inteligente adaptativo** para estudiantes de 7.º y 8.º (12–15 años). Dominio inicial: generalización algebraica (patrones, relaciones recursivas y funcionales, representaciones, justificación y transferencia).
 
 > **OBSERVAR MUCHO, INTERVENIR POCO Y ADAPTAR CUANDO SEA NECESARIO.**
 >
 > Registrar lo que ocurre sin convertir automáticamente los registros en conclusiones teóricas.
 
 ## Estado
+
+Consulta la [ruta doctoral](docs/14-ruta-doctoral.md) para el currículo, los criterios de evaluación y el pilotaje.
 
 | Fase | Estado |
 |------|--------|
@@ -39,7 +41,7 @@ docker compose up -d postgres
 cd backend && cp .env.example .env
 uv venv && uv pip install -e ".[dev]"
 .venv/bin/alembic upgrade head
-.venv/bin/python -m app.cli seed-demo                   # cuentas y catálogo de demostración
+.venv/bin/python -m app.cli seed-base                   # catálogo, reglas y documentos legales
 .venv/bin/uvicorn app.main:app --reload --port 8000     # http://localhost:8000/docs
 
 # 3) Frontend (otra terminal)
@@ -47,7 +49,7 @@ cd frontend && cp .env.example .env
 npm ci && npm run dev                                   # http://localhost:5173  (estado: /status)
 ```
 
-Cuentas de demostración (contraseña `Demo-STI-GA-2026!`): `admin@demo.edu`, `docente@demo.edu`, `investigadora@demo.edu`, `estudiante1..3`.
+Para desarrollo, ejecuta también `python -m app.cli seed-demo`. Cuentas de demostración (contraseña `Demo-STI-GA-2026!`): `admin@demo.edu`, `docente@demo.edu`, `investigadora@demo.edu`, `estudiante1..2`.
 
 ## Verificaciones
 

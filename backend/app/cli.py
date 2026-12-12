@@ -1,14 +1,15 @@
 """Utilidades de línea de comandos.
 
+python -m app.cli seed-base   # documentos legales y catálogo, sin crear cuentas
 python -m app.cli seed-demo   # institución DEMO, cuentas de prueba, documentos legales y catálogo
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sys
 
+from app.core import aio
 from app.core.config import get_settings
 from app.core.database import build_engine, build_session_factory
 from app.seed.demo import (
@@ -40,10 +41,10 @@ async def seed_demo() -> None:
             email="docente@demo.edu",
             password=password,
             institution=institution,
-            groups=[("7", "A"), ("8", "A"), ("9", "A")],
+            groups=[("7", "A"), ("8", "A")],
         )
         await create_researcher(db, email="investigadora@demo.edu", password=password, institution=institution)
-        for i, grade in enumerate(["7", "8", "9"], start=1):
+        for i, grade in enumerate(["7", "8"], start=1):
             await create_student(
                 db,
                 username=f"estudiante{i}",
@@ -61,7 +62,22 @@ async def seed_demo() -> None:
         await db.commit()
     await engine.dispose()
     print("Datos de demostración creados. Cuentas: admin@demo.edu, docente@demo.edu, investigadora@demo.edu,")
-    print(f"estudiante1..3 (contraseña: variable {DEMO_PASSWORD_ENV} o la de demostración).")
+    print(f"estudiante1..2 (contraseña: variable {DEMO_PASSWORD_ENV} o la de demostración).")
+
+
+async def seed_base() -> None:
+    from app.seed.catalog import seed_catalog
+
+    settings = get_settings()
+    engine = build_engine(settings)
+    try:
+        async with build_session_factory(engine)() as db:
+            await seed_legal_documents(db, settings)
+            await seed_catalog(db)
+            await db.commit()
+    finally:
+        await engine.dispose()
+    print("Documentos legales y catálogo actualizados.")
 
 
 async def retention(dry_run: bool) -> None:
@@ -81,13 +97,15 @@ async def retention(dry_run: bool) -> None:
 
 
 def main(argv: list[str]) -> None:
-    if len(argv) < 2 or argv[1] not in {"seed-demo", "retention"}:
+    if len(argv) < 2 or argv[1] not in {"seed-base", "seed-demo", "retention"}:
         print(__doc__)
         raise SystemExit(1)
     if argv[1] == "seed-demo":
-        asyncio.run(seed_demo())
+        aio.run(seed_demo())
+    elif argv[1] == "seed-base":
+        aio.run(seed_base())
     else:
-        asyncio.run(retention(dry_run="--dry-run" in argv))
+        aio.run(retention(dry_run="--dry-run" in argv))
 
 
 if __name__ == "__main__":

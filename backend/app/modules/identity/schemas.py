@@ -35,6 +35,13 @@ class RegisterStudentRequest(StrictModel):
     birth_year: int | None = Field(default=None, ge=1990, le=2030)
     consents: list[ConsentIn] = Field(min_length=1, max_length=4)
 
+    @field_validator("grade")
+    @classmethod
+    def _target_grade(cls, value: Grade) -> Grade:
+        if value.value not in {"7", "8"}:
+            raise ValueError("El registro está disponible para 7.º y 8.º.")
+        return value
+
     @field_validator("password")
     @classmethod
     def _policy(cls, value: str) -> str:

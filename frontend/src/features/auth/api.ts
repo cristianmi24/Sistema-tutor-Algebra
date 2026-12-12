@@ -58,7 +58,7 @@ export interface RegisterPayload {
   identifier: string;
   password: string;
   institution_code: string;
-  grade: "7" | "8" | "9";
+  grade: "7" | "8";
   group_code?: string;
   birth_year?: number;
   consents: { party: "STUDENT" | "GUARDIAN"; privacy_policy_version: string; terms_version: string; status: "ACCEPTED"; guardian_reference?: string }[];

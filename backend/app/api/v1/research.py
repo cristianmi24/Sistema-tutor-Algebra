@@ -14,6 +14,7 @@ from app.core.errors import ForbiddenError, NotFoundError
 from app.modules.common.enums import AuditAction, AuditOutcome, Role
 from app.modules.learning.scope import require_student_access
 from app.modules.learning.service import load_session
+from app.modules.learning.thresholds import AssessmentThresholds, get_thresholds, save_thresholds
 from app.modules.ops.audit import record_audit
 from app.modules.research import service
 from app.modules.research.episodes import create_manual_episode
@@ -42,6 +43,29 @@ async def participants(user: StaffDep, db: DbDep) -> list[ParticipantOut]:
     return await service.participants(db, user)
 
 
+@router.get("/assessment-thresholds", response_model=AssessmentThresholds)
+async def assessment_thresholds(user: ResearchStaffDep, db: DbDep) -> AssessmentThresholds:
+    return await get_thresholds(db, user.institution_id)
+
+
+@router.put("/assessment-thresholds", response_model=AssessmentThresholds)
+async def update_assessment_thresholds(
+    request: Request, payload: AssessmentThresholds, user: ResearchStaffDep, db: DbDep
+) -> AssessmentThresholds:
+    await save_thresholds(db, user.institution_id, user.id, payload)
+    await record_audit(
+        db,
+        action=AuditAction.SETTINGS_UPDATED,
+        outcome=AuditOutcome.SUCCESS,
+        actor_user_id=user.id,
+        actor_role=user.role.value,
+        resource_type="assessment_thresholds",
+        details=payload.model_dump(),
+        request=request,
+    )
+    return payload
+
+
 # ----------------------------------------------------------------- episodios
 
 
@@ -53,10 +77,24 @@ async def list_episodes(
     session_id: uuid.UUID | None = None,
     task_id: uuid.UUID | None = None,
     trigger: str | None = Query(default=None, max_length=16),
+    grade: str | None = Query(default=None, pattern=r"^[789]$"),
+    module: int | None = Query(default=None, ge=0, le=9),
+    topic: int | None = Query(default=None, ge=1, le=5),
+    task_type: str | None = Query(default=None, max_length=32),
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[EpisodeOut]:
     return await service.list_episodes(
-        db, user, student_id=student_id, session_id=session_id, task_id=task_id, trigger=trigger, limit=limit
+        db,
+        user,
+        student_id=student_id,
+        session_id=session_id,
+        task_id=task_id,
+        trigger=trigger,
+        grade=grade,
+        module=module,
+        topic=topic,
+        task_type=task_type,
+        limit=limit,
     )
 
 

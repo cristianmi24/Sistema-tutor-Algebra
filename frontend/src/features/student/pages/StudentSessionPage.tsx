@@ -24,16 +24,21 @@ export function StudentSessionPage() {
   if (session.isPending) return <Skeleton height="8rem" />;
   if (session.isError) return <Alert tone="error">{errorMessage(session.error)}</Alert>;
   const data = session.data;
+  const curriculum = data.tasks[0]?.task.statement.curriculum;
   const allDone = data.tasks.every((t) => t.status === "COMPLETED" || t.status === "ABANDONED");
 
   return (
     <>
       <PageHeader
         eyebrow="Sesión de trabajo"
-        title="Tus actividades"
-        description="Trabaja en el orden que prefieras. Puedes volver a una actividad cuando quieras."
+        title={curriculum?.title ?? "Tus actividades"}
+        description={curriculum
+          ? "Completa los temas en orden para abrir la evaluación del módulo."
+          : "Trabaja en el orden que prefieras. Puedes volver a una actividad cuando quieras."}
         actions={
-          data.status === "ACTIVE" ? (
+          data.status === "ACTIVE" && curriculum && !allDone ? (
+            <Link to="/student" className="ds-button ds-button--secondary ds-button--md">Volver al mapa</Link>
+          ) : data.status === "ACTIVE" ? (
             <Button variant="secondary" loading={end.isPending} onClick={() => {
                 end.mutate();
               }}
@@ -48,7 +53,8 @@ export function StudentSessionPage() {
       {end.isError && <Alert tone="error">{errorMessage(end.error)}</Alert>}
       <Card>
         <ul className="session-card__tasks">
-          {data.tasks.map((st) => {
+          {data.tasks.map((st, index) => {
+            const locked = Boolean(curriculum && data.tasks.slice(0, index).some((prior) => prior.status !== "COMPLETED"));
             const Icon = STATUS_ICON[st.status];
             return (
               <li key={st.id} className="session-card__task">
@@ -61,9 +67,9 @@ export function StudentSessionPage() {
                     </span>
                   </span>
                 </span>
-                <Link to={`/student/sessions/${data.id}/tasks/${st.task.id}`} className="ds-button ds-button--secondary ds-button--sm">
+                {locked ? <Badge tone="neutral">Completa el tema anterior</Badge> : <Link to={`/student/sessions/${data.id}/tasks/${st.task.id}`} className="ds-button ds-button--secondary ds-button--sm">
                   {st.status === "COMPLETED" ? "Revisar" : st.status === "OPEN" ? "Continuar" : "Empezar"}
-                </Link>
+                </Link>}
               </li>
             );
           })}

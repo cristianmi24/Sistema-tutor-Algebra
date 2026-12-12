@@ -19,6 +19,8 @@ Esta carpeta contiene la **Fase 0 (Arquitectura)** del proyecto y se actualiza e
 | 12 | [Fase 1 — Verificación](12-fase-1-verificacion.md) | Qué se construyó en la Fase 1, cómo ejecutarlo y cómo se verificó |
 | 13 | [Fases 2–8 — Verificación](13-fases-2-8-verificacion.md) | Entregables por fase, casos C.43 ↔ pruebas, checklist C.44, hallazgos de la prueba de extremo a extremo |
 
+| 14 | [Ruta doctoral](14-ruta-doctoral.md) | Currículo, evidencias, fuentes verificadas y alcance actual |
+
 Principio rector de todo el sistema:
 
 > **OBSERVAR MUCHO, INTERVENIR POCO Y ADAPTAR CUANDO SEA NECESARIO.**

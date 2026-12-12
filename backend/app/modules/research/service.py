@@ -134,6 +134,10 @@ async def list_episodes(
     session_id: uuid.UUID | None = None,
     task_id: uuid.UUID | None = None,
     trigger: str | None = None,
+    grade: str | None = None,
+    module: int | None = None,
+    topic: int | None = None,
+    task_type: str | None = None,
     limit: int = 100,
 ) -> list[EpisodeOut]:
     ids = await accessible_student_ids(db, actor)
@@ -148,6 +152,16 @@ async def list_episodes(
         stmt = stmt.where(Episode.task_id == task_id)
     if trigger:
         stmt = stmt.where(Episode.trigger == trigger)
+    if grade:
+        stmt = stmt.join(Student, Student.id == Episode.student_id).where(Student.grade == grade)
+    if module is not None or topic is not None or task_type:
+        stmt = stmt.join(Task, Task.id == Episode.task_id)
+    if module is not None:
+        stmt = stmt.where(Task.code.like(f"GA-M{module:02}-%"))
+    if topic is not None:
+        stmt = stmt.where(Task.code.like(f"GA-M%-T{topic:02}"))
+    if task_type:
+        stmt = stmt.where(Task.task_type == task_type)
     episodes = list((await db.execute(stmt.order_by(Episode.created_at.desc()).limit(limit))).scalars())
     codes = await _codes(db, {e.student_id for e in episodes})
     return [await episode_out(db, e, codes.get(e.student_id)) for e in episodes]

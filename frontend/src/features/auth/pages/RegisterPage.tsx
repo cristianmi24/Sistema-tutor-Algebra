@@ -23,7 +23,7 @@ const dataSchema = z.object({
     .refine((v) => v.includes("@") || /^[a-zA-Z0-9._-]+$/.test(v), "Solo letras, números, '.', '-' o '_'."),
   password: passwordSchema,
   institution_code: z.string().min(1, "Elige tu institución."),
-  grade: z.enum(["7", "8", "9"], { message: "Elige tu grado." }),
+  grade: z.enum(["7", "8"], { message: "Elige tu grado." }),
   group_code: z.string().trim().max(16).optional(),
   birth_year: z
     .string()
@@ -125,7 +125,6 @@ export function RegisterPage() {
             <Select label="Grado" error={form.formState.errors.grade?.message} {...form.register("grade")}>
               <option value="7">7.º</option>
               <option value="8">8.º</option>
-              <option value="9">9.º</option>
             </Select>
             <Field label="Grupo" placeholder="A" error={form.formState.errors.group_code?.message} {...form.register("group_code")} />
             <Field label="Año de nacimiento" inputMode="numeric" placeholder="2012" hint="Opcional" error={form.formState.errors.birth_year?.message} {...form.register("birth_year")} />

@@ -6,13 +6,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Badge, Button, Card, PageHeader, Skeleton } from "@/design-system/components";
 import { errorMessage } from "@/lib/api";
 
-import { type HelpOffer, REPRESENTATION_LABEL, type Representation, TASK_TYPE_LABEL, studentApi, studentQueryKeys } from "../api";
+import { type HelpOffer, assessmentThresholdSchema, REPRESENTATION_LABEL, type Representation, TASK_TYPE_LABEL, studentApi, studentQueryKeys } from "../api";
 import { ExamplePanel } from "../components/ExamplePanel";
 import { HelpPanel } from "../components/HelpPanel";
 import { PatternView } from "../components/PatternView";
 import { QuestionBlock, type ResponseDraft } from "../components/ResolutionSpace";
 import { SelfExplanation } from "../components/SelfExplanation";
 import { TeacherMessages } from "../components/TeacherMessages";
+import { CurriculumLesson } from "./CurriculumLesson";
 import { useInteractionLogger } from "../hooks/useInteractionLogger";
 
 /**
@@ -63,7 +64,7 @@ export function ActivityPage() {
   });
 
   const help = useMutation({
-    mutationFn: () => studentApi.requestHelp(sessionId, taskId, activeQuestion ?? undefined, meta()),
+    mutationFn: (questionId?: string) => studentApi.requestHelp(sessionId, taskId, questionId ?? activeQuestion ?? undefined, meta()),
     onSuccess: (result) => {
       setOffer(result);
       setDecided(null);
@@ -101,6 +102,7 @@ export function ActivityPage() {
       </div>
     );
   }
+  if (responses.isError) return <Alert tone="error">{errorMessage(responses.error)}</Alert>;
   if (session.isError) return <Alert tone="error">{errorMessage(session.error)}</Alert>;
   if (!task || !sessionTask) return <Alert tone="warning">Esta actividad no pertenece a la sesión.</Alert>;
 
@@ -109,6 +111,28 @@ export function ActivityPage() {
     return acc;
   }, {});
   const readOnly = session.data.status !== "ACTIVE";
+
+  if (task.statement.curriculum) {
+    const locked = session.data.tasks.some((item) => item.order_index < sessionTask.order_index && item.status !== "COMPLETED");
+    if (locked) return <Alert tone="info">Completa las actividades anteriores para abrir esta fase.</Alert>;
+    const thresholds = assessmentThresholdSchema.safeParse(session.data.context.assessment_thresholds);
+    return <CurriculumLesson
+      key={task.id}
+      task={task}
+      sessionId={sessionId}
+      responses={responses.data}
+      readOnly={readOnly || sessionTask.status === "COMPLETED"}
+      thresholds={thresholds.success ? thresholds.data : { satisfactory: 80, reinforcement: 60 }}
+      busy={submit.isPending || complete.isPending || help.isPending || feedback.isPending || responses.isFetching}
+      error={submit.error ?? complete.error ?? help.error ?? feedback.error}
+      offer={offer}
+      decided={decided}
+      onSubmit={(questionId, draft) => { setOffer(null); submit.mutate({ questionId, draft }); }}
+      onHelp={(questionId) => { help.mutate(questionId); }}
+      onFeedback={(action) => { feedback.mutate(action); }}
+      onComplete={() => { complete.mutate(); }}
+    />;
+  }
 
   return (
     <div className="activity">

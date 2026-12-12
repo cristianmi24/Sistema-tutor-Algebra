@@ -541,8 +541,11 @@ SCAFFOLDS: list[dict[str, Any]] = [
 
 
 async def seed_catalog(db: AsyncSession) -> None:
+    from app.seed.curriculum import task_specs
+
+    specs = [*TASKS, *task_specs()]
     by_code: dict[str, Task] = {}
-    for spec in TASKS:
+    for spec in specs:
         task = await db.scalar(select(Task).where(Task.code == spec["code"]))
         if task is None:
             task = Task(**{k: v for k, v in spec.items() if k != "related_task_code"})

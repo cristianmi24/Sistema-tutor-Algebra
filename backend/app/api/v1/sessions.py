@@ -127,7 +127,10 @@ def scaffold_event_out(e: ScaffoldEvent) -> ScaffoldEventOut:
     )
 
 
-def response_out(r: StudentResponse, actor: CurrentUser) -> ResponseOut:
+def response_out(r: StudentResponse, actor: CurrentUser, *, show_curriculum_result: bool = False) -> ResponseOut:
+    evaluation = service.visible_evaluation(r.evaluation, actor)
+    if show_curriculum_result and actor.role == Role.STUDENT:
+        evaluation = {"correct": r.evaluation.get("correct"), "mode": r.evaluation.get("detail", {}).get("mode")}
     return ResponseOut(
         id=r.id,
         task_id=r.task_id,
@@ -137,7 +140,7 @@ def response_out(r: StudentResponse, actor: CurrentUser) -> ResponseOut:
         content=r.content,
         is_edit_of=r.is_edit_of,
         submitted_at=r.submitted_at,
-        evaluation=service.visible_evaluation(r.evaluation, actor),
+        evaluation=evaluation,
     )
 
 
@@ -203,6 +206,7 @@ async def list_sessions(
                 ended_at=session.ended_at,
                 status=session.status,
                 task_count=task_count,
+                curriculum_module=session.context.get("curriculum_module"),
                 completed_count=completed,
                 interaction_count=interactions,
                 help_count=helps,
@@ -311,8 +315,27 @@ async def responses(
     stmt = select(StudentResponse).where(StudentResponse.session_id == session.id)
     if task_id is not None:
         stmt = stmt.where(StudentResponse.task_id == task_id)
-    rows = (await db.execute(stmt.order_by(StudentResponse.submitted_at))).scalars()
-    return [response_out(r, user) for r in rows]
+    rows = list((await db.scalars(stmt.order_by(StudentResponse.submitted_at))).all())
+    tasks = {item.task_id: item.task for item in session.tasks if item.task.statement.get("curriculum")}
+    revealed = {
+        id_
+        for id_, task in tasks.items()
+        if service.assessment_started_review(task.statement["questions"], [r for r in rows if r.task_id == id_])
+    }
+    return [
+        response_out(
+            r,
+            user,
+            show_curriculum_result=(
+                r.task_id in tasks
+                and (
+                    r.question_id.startswith(("teaching-", "practice-"))
+                    or (r.task_id in revealed and r.question_id.startswith("assessment-"))
+                )
+            ),
+        )
+        for r in rows
+    ]
 
 
 @router.get(

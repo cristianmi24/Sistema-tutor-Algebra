@@ -11,6 +11,7 @@ from app.core.auth import AnyUserDep
 from app.core.deps import DbDep
 from app.core.errors import NotFoundError
 from app.modules.common.enums import TaskType, WorkedExampleType
+from app.modules.identity.models import Student
 from app.modules.learning import service
 from app.modules.learning.models import Task
 from app.modules.learning.schemas import TaskOut, WorkedExampleOut
@@ -40,8 +41,16 @@ async def list_tasks(
     db: DbDep,
     grade: str | None = Query(default=None, pattern=r"^[789]$"),
     task_type: TaskType | None = None,
+    curriculum: bool = False,
 ) -> list[TaskOut]:
     stmt = select(Task).where(Task.is_active.is_(True))
+    if curriculum:
+        student_grade = await db.scalar(select(Student.grade).where(Student.id == user.student_id))
+        if student_grade is None or student_grade not in {"7", "8"}:
+            return []
+        stmt = stmt.where(Task.code.like("GA-%"), Task.grade_min <= student_grade, Task.grade_max >= student_grade)
+    else:
+        stmt = stmt.where(~Task.code.like("GA-%"))
     if grade:
         stmt = stmt.where(Task.grade_min <= grade, Task.grade_max >= grade)
     if task_type:

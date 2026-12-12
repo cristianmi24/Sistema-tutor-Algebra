@@ -11,6 +11,8 @@ import { errorMessage } from "@/lib/api";
 
 import { INTERVENTION_LABEL, type InterventionType, teacherApi, teacherQueryKeys } from "../api";
 
+import { ReasoningRubric } from "./ReasoningRubric";
+
 export function TeacherSessionPage() {
   const { sessionId = "" } = useParams();
   const queryClient = useQueryClient();
@@ -109,6 +111,7 @@ export function TeacherSessionPage() {
               </Button>
             </form>
           </Card>
+          <ReasoningRubric session={session.data} />
           <Card title="Intervenciones del docente">
             {interventions.data?.length === 0 && <p className="text-muted">Aún no hay intervenciones.</p>}
             <div className="ds-stack">

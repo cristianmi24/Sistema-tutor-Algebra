@@ -35,7 +35,7 @@ describe("router & guards", () => {
 
   it("shows the student dashboard to an authenticated student", async () => {
     renderAt("/student", studentSession());
-    expect(await screen.findByRole("heading", { name: "Tu espacio de trabajo" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Mapa de aprendizaje" })).toBeInTheDocument();
     expect(screen.getByText("STU-001")).toBeInTheDocument();
   });
 
@@ -46,13 +46,13 @@ describe("router & guards", () => {
 
   it("redirects a student trying to open the researcher area to their own home", async () => {
     const router = renderAt("/researcher", studentSession());
-    expect(await screen.findByRole("heading", { name: "Tu espacio de trabajo" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Mapa de aprendizaje" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/student");
   });
 
   it("sends authenticated users away from the login page", async () => {
     const router = renderAt("/login", studentSession());
-    expect(await screen.findByRole("heading", { name: "Tu espacio de trabajo" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Mapa de aprendizaje" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/student");
   });
 

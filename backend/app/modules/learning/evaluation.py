@@ -1,7 +1,7 @@
 """Evaluación determinista de dominio (generalización algebraica).
 
 * Expresiones algebraicas en ``n`` evaluadas con un parser seguro (sin ``eval``).
-* Corrección por comparación con la regla de la tarea en varios valores de ``n``.
+* Identidad simbólica exacta sobre posiciones enteras positivas de ``n``.
 * **Patrones de error** observables (no categorías teóricas): OFF_BY_STEP, SHIFTED_INDEX,
   WRONG_CONSTANT, WRONG_RATE, MISSING_CONSTANT, OTHER.
 * Respuestas verbales: no se califican; se etiquetan *dimensiones observables* del lenguaje
@@ -16,8 +16,13 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
+from sympy import QQ, Poly, Rational, Symbol
+
 SAMPLE_POSITIONS: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 8, 10, 12, 20)
 MAX_EXPONENT = 6
+MAX_DEGREE = 24
+_VARIABLE = Symbol("n")
+_ONE = Poly(1, _VARIABLE, domain=QQ)
 
 
 class ExpressionError(ValueError):
@@ -173,20 +178,73 @@ def evaluate_numeric(rule: str, position: int, value: float | int | str) -> Eval
     )
 
 
+def _symbolic_fraction(node: ast.AST, source: str) -> tuple[Poly, Poly]:
+    """Construye polinomios racionales con el AST validado y conserva las restricciones de dominio."""
+    if isinstance(node, ast.Expression):
+        return _symbolic_fraction(node.body, source)
+    if isinstance(node, ast.Name):
+        return Poly(_VARIABLE, domain=QQ), _ONE
+    if isinstance(node, ast.Constant):
+        literal = ast.get_source_segment(source, node)
+        value = Fraction(literal) if literal is not None else Fraction(str(node.value))
+        return Poly(Rational(value.numerator, value.denominator), _VARIABLE, domain=QQ), _ONE
+    if isinstance(node, ast.UnaryOp):
+        numerator, denominator = _symbolic_fraction(node.operand, source)
+        return (-numerator if isinstance(node.op, ast.USub) else numerator), denominator
+    if not isinstance(node, ast.BinOp):
+        raise ExpressionError("Estructura no permitida.")
+    a, b = _symbolic_fraction(node.left, source)
+    c, d = _symbolic_fraction(node.right, source)
+    if isinstance(node.op, ast.Add | ast.Sub):
+        signed = c if isinstance(node.op, ast.Add) else -c
+        numerator, denominator = a * d + b * signed, b * d
+    elif isinstance(node.op, ast.Mult):
+        numerator, denominator = a * c, b * d
+    elif isinstance(node.op, ast.Div):
+        if c.is_zero or any(root.is_integer and root > 0 for root in c.ground_roots()):
+            raise ExpressionError("El denominador es cero en alguna posición válida.")
+        numerator, denominator = a * d, b * c
+    else:
+        assert isinstance(node.right, ast.Constant) and isinstance(node.right.value, int)
+        exponent = node.right.value
+        if any(poly.degree() * exponent > MAX_DEGREE for poly in (a, b) if not poly.is_zero):
+            raise ExpressionError("La expresión supera el grado máximo admitido.")
+        numerator, denominator = a**exponent, b**exponent
+    for poly in (numerator, denominator):
+        if poly.degree() > MAX_DEGREE or any(
+            max(int(value.p).bit_length(), int(value.q).bit_length()) > 2048 for value in poly.all_coeffs()
+        ):
+            raise ExpressionError("La expresión es demasiado compleja.")
+    return numerator, denominator
+
+
+def _exact_match(rule: str, given: str) -> bool:
+    first, second = normalize_expression(rule), normalize_expression(given)
+    a, b = _symbolic_fraction(compile_expression(first), first)
+    c, d = _symbolic_fraction(compile_expression(second), second)
+    return bool(a * d == b * c)
+
+
 def _classify_symbolic(rule: str, given: str) -> tuple[str, list[str]]:
+    if _exact_match(rule, given):
+        return "NONE", []
     expected = expression_values(rule)
     values = expression_values(given)
     diffs = [g - e for g, e in zip(values, expected, strict=True)]
     if all(d == 0 for d in diffs):
-        return "NONE", []
+        return "OTHER", []
     # En reglas lineales, un desplazamiento de índice coincide con un desfase constante de ±paso:
     # se prioriza la lectura "índice desplazado" porque es la más informativa pedagógicamente.
     shifted_plus = [evaluate_expression(rule, p + 1) for p in SAMPLE_POSITIONS]
-    shifted_minus = [evaluate_expression(rule, p - 1) for p in SAMPLE_POSITIONS]
-    if values in (shifted_plus, shifted_minus):
+    # El dominio de la secuencia comienza en 1, así que el índice 0 se omite.
+    shifted_minus = [evaluate_expression(rule, p - 1) for p in SAMPLE_POSITIONS[1:]]
+    if values == shifted_plus or values[1:] == shifted_minus:
         return "SHIFTED_INDEX", []
     if len(set(diffs)) == 1:
-        constant = evaluate_expression(rule, 0)
+        try:
+            constant = evaluate_expression(rule, 0)
+        except ExpressionError:
+            constant = Fraction(0)
         return ("MISSING_CONSTANT" if diffs[0] == -constant and constant != 0 else "WRONG_CONSTANT"), [str(diffs[0])]
     second = [diffs[i + 1] - diffs[i] for i in range(3)]  # posiciones 1..4 consecutivas
     if len(set(second)) == 1:

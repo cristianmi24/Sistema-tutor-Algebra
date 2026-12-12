@@ -14,6 +14,11 @@ export const questionSchema = z.object({
   text: z.string(),
   position: z.number().optional(),
   positions: z.array(z.number()).optional(),
+  phase: z.enum(["activation", "teaching", "practice", "assessment", "reflection"]).optional(),
+  terms: z.array(z.number()).optional(),
+  topic: z.number().optional(),
+  competency: z.string().optional(),
+  difficulty: z.number().optional(),
   representations: z.array(representationSchema).optional(),
 });
 export type Question = z.infer<typeof questionSchema>;
@@ -47,6 +52,17 @@ export const taskSchema = z.object({
     pattern: patternSchema,
     questions: z.array(questionSchema),
     expected_time_ms: z.number().optional(),
+    curriculum: z.object({
+      module: z.number(),
+      title: z.string(),
+      topic: z.number().nullable(),
+      objective: z.string(),
+      component: z.string().optional(),
+      evidence: z.string().optional(),
+      explanation: z.string().optional(),
+      example: z.array(z.string()).optional(),
+      cue: z.string(),
+    }).optional(),
   }),
   related_task_id: z.string().nullable(),
   order_index: z.number(),
@@ -72,6 +88,12 @@ export const sessionTaskSchema = z.object({
   completed_at: z.string().nullable(),
 });
 
+export const assessmentThresholdSchema = z.object({
+  satisfactory: z.number().int().min(1).max(100),
+  reinforcement: z.number().int().min(0).max(99),
+}).refine((thresholds) => thresholds.reinforcement < thresholds.satisfactory, "El refuerzo debe quedar por debajo del dominio satisfactorio.");
+export type AssessmentThresholds = z.infer<typeof assessmentThresholdSchema>;
+
 export const sessionSchema = z.object({
   id: z.string(),
   student_id: z.string(),
@@ -92,6 +114,7 @@ export const sessionSummarySchema = z.object({
   ended_at: z.string().nullable(),
   status: z.enum(["ACTIVE", "COMPLETED", "ABANDONED"]),
   task_count: z.number(),
+  curriculum_module: z.number().nullable().optional(),
   completed_count: z.number(),
   interaction_count: z.number(),
   help_count: z.number(),
@@ -197,6 +220,7 @@ export interface ResponsePayload {
 }
 
 export const studentApi = {
+  curriculum: () => request("/tasks?curriculum=true", z.array(taskSchema)),
   tasks: (grade?: string) => request(`/tasks${grade ? `?grade=${grade}` : ""}`, z.array(taskSchema)),
   workedExamples: (taskId: string) => request(`/tasks/${taskId}/worked-examples`, z.array(workedExampleSchema)),
   sessions: () => request("/sessions", z.array(sessionSummarySchema)),

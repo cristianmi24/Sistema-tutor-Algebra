@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { assessmentThresholdSchema, type AssessmentThresholds } from "@/features/student/api";
 import { request } from "@/lib/api";
 import { config } from "@/lib/config";
 
@@ -182,10 +183,13 @@ export const aiConfigSchema = z.object({
 export type AIConfig = z.infer<typeof aiConfigSchema>;
 
 export const researchApi = {
+  assessmentThresholds: () => request("/research/assessment-thresholds", assessmentThresholdSchema),
+  setAssessmentThresholds: (data: AssessmentThresholds) =>
+    request("/research/assessment-thresholds", assessmentThresholdSchema, { method: "PUT", body: data }),
   aiInteractions: () => request("/ai/interactions", z.array(aiInteractionSchema)),
   aiConfig: () => request("/ai/config", aiConfigSchema),
   participants: () => request("/research/participants", z.array(participantSchema)),
-  episodes: (params: { student_id?: string; session_id?: string; trigger?: string } = {}) => request(`/research/episodes${qs(params)}`, z.array(episodeSchema)),
+  episodes: (params: { student_id?: string; session_id?: string; trigger?: string; grade?: string; module?: string; topic?: string; task_type?: string } = {}) => request(`/research/episodes${qs(params)}`, z.array(episodeSchema)),
   episode: (id: string) => request(`/research/episodes/${id}`, episodeDetailSchema),
   sessionTimeline: (sessionId: string) => request(`/research/sessions/${sessionId}/timeline`, z.array(timelineStepSchema)),
   compare: (a: string, b: string) => request(`/research/episodes/compare${qs({ a, b })}`, comparisonSchema),

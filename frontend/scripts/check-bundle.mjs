@@ -1,8 +1,9 @@
 // Verifica que el bundle de producción no contenga secretos ni configuración sensible del backend.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const DIST = new URL("../dist/", import.meta.url).pathname;
+const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 const FORBIDDEN = [/sk-ant-[a-z0-9-]{10,}/i, /JWT_SECRET/i, /LLM_API_KEY/i, /DATABASE_URL/i, /postgres(ql)?\+psycopg:\/\//i, /BEGIN (RSA )?PRIVATE KEY/];
 
 function walk(dir) {

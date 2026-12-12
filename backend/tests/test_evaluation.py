@@ -110,3 +110,10 @@ def test_evaluate_response_dispatches_by_kind_and_representation() -> None:
         content={"points": [{"x": 1, "y": 5}, {"x": 2, "y": 8}]},
     )
     assert graphic.correct is True
+
+
+def test_equivalence_requires_identity_on_defined_positive_positions() -> None:
+    assert evaluate_symbolic("n*(n+1)/2", "(n^2+n)/2").correct is True
+    assert evaluate_symbolic("n+1", "(n^2+n)/n").correct is True
+    assert evaluate_symbolic("n", "n*(n-7)/(n-7)").correct is False
+    assert evaluate_symbolic("n", "n+(n-1)(n-2)(n-3)(n-4)(n-5)(n-6)(n-8)(n-10)(n-12)(n-20)").correct is False

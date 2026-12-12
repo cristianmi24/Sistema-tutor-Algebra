@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
 from logging.config import fileConfig
 
 from alembic import context
+from app.core import aio
 from app.core.config import get_settings
 from app.core.database import ALL_SCHEMAS
 from app.models import Base
@@ -80,4 +80,4 @@ async def run_migrations_online() -> None:
 if context.is_offline_mode():
     run_migrations_offline()
 else:
-    asyncio.run(run_migrations_online())
+    aio.run(run_migrations_online())

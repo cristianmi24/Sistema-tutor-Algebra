@@ -228,6 +228,9 @@ async def deliver_scaffold(
     source: str = "SYSTEM",
 ) -> tuple[ScaffoldEvent, HelpOffer]:
     text = str(scaffold.content.get("text", "")) if scaffold else None
+    curriculum = ctx.task.statement.get("curriculum")
+    if scaffold is not None and curriculum and level <= 2:
+        text = str(curriculum["cue"])
     event = ScaffoldEvent(
         session_id=ctx.session.id,
         student_id=ctx.student.id,
@@ -351,6 +354,23 @@ async def tasks_for_grade(db: AsyncSession, grade: str) -> list[Task]:
     return list(result.scalars())
 
 
+async def curriculum_responses(db: AsyncSession, session_id: uuid.UUID, task_id: uuid.UUID) -> list[StudentResponse]:
+    return list(
+        (
+            await db.scalars(
+                select(StudentResponse)
+                .where(StudentResponse.session_id == session_id, StudentResponse.task_id == task_id)
+                .order_by(StudentResponse.attempt_number, StudentResponse.submitted_at)
+            )
+        ).all()
+    )
+
+
+def assessment_started_review(questions: list[dict[str, Any]], responses: list[StudentResponse]) -> bool:
+    answered = {response.question_id for response in responses}
+    return all(question["id"] in answered for question in questions if question.get("phase") == "assessment")
+
+
 async def load_session(db: AsyncSession, session_id: uuid.UUID) -> LearningSession:
     session = await db.scalar(
         select(LearningSession)
@@ -363,6 +383,7 @@ async def load_session(db: AsyncSession, session_id: uuid.UUID) -> LearningSessi
 
 
 async def start_session(db: AsyncSession, student: Student, payload: SessionCreate) -> LearningSession:
+    await db.execute(select(Student.id).where(Student.id == student.id).with_for_update())
     active = await db.scalar(
         select(LearningSession).where(LearningSession.student_id == student.id, LearningSession.status == "ACTIVE")
     )
@@ -371,16 +392,43 @@ async def start_session(db: AsyncSession, student: Student, payload: SessionCrea
             "Ya tienes una sesión activa. Termínala antes de iniciar otra.", details={"session_id": str(active.id)}
         )
     if payload.task_codes:
-        result = await db.execute(select(Task).where(Task.code.in_(payload.task_codes), Task.is_active.is_(True)))
+        if len(set(payload.task_codes)) != len(payload.task_codes):
+            raise AppError("Cada actividad solo puede incluirse una vez.")
+        result = await db.execute(
+            select(Task).where(
+                Task.code.in_(payload.task_codes),
+                Task.is_active.is_(True),
+                Task.grade_min <= student.grade,
+                Task.grade_max >= student.grade,
+            )
+        )
         by_code = {t.code: t for t in result.scalars()}
         tasks = [by_code[c] for c in payload.task_codes if c in by_code]
         if len(tasks) != len(payload.task_codes):
             raise NotFoundError("Alguna de las actividades no existe o no está activa.")
     else:
-        tasks = await tasks_for_grade(db, student.grade)
+        tasks = [task for task in await tasks_for_grade(db, student.grade) if not task.code.startswith("GA-")]
     if not tasks:
         raise AppError("No hay actividades disponibles para tu grado todavía.")
-    session = LearningSession(student_id=student.id, institution_id=student.institution_id, context=payload.context)
+    context = {
+        key: value
+        for key, value in payload.context.items()
+        if key not in {"curriculum_module", "assessment_thresholds"}
+    }
+    if any(task.code.startswith("GA-") for task in tasks):
+        module = tasks[0].statement.get("curriculum", {}).get("module")
+        expected = [
+            task.code
+            for task in await tasks_for_grade(db, student.grade)
+            if task.statement.get("curriculum") and task.statement["curriculum"]["module"] == module
+        ]
+        if [task.code for task in tasks] != expected:
+            raise ConflictError("Inicia el módulo completo desde el mapa de aprendizaje.")
+        from app.modules.learning.thresholds import get_thresholds
+
+        context["curriculum_module"] = module
+        context["assessment_thresholds"] = (await get_thresholds(db, student.institution_id)).model_dump()
+    session = LearningSession(student_id=student.id, institution_id=student.institution_id, context=context)
     db.add(session)
     await db.flush()
     for index, task in enumerate(tasks):
@@ -393,6 +441,12 @@ async def start_session(db: AsyncSession, student: Student, payload: SessionCrea
 async def end_session(db: AsyncSession, session: LearningSession, status: str) -> LearningSession:
     if session.status != "ACTIVE":
         raise ConflictError("La sesión ya terminó.")
+    if (
+        status == "COMPLETED"
+        and session.context.get("curriculum_module") is not None
+        and any(st.status != "COMPLETED" for st in session.tasks)
+    ):
+        raise ConflictError("Completa todas las actividades para cerrar el módulo.")
     now = utcnow()
     for st in session.tasks:
         if st.status in ("PENDING", "OPEN"):
@@ -419,11 +473,18 @@ async def record_client_event(db: AsyncSession, session: LearningSession, payloa
     ensure_active(session)
     st = session_task(session, payload.task_id) if payload.task_id else None
     now = utcnow()
+    if st is not None and st.task.statement.get("curriculum"):
+        if any(item.order_index < st.order_index and item.status != "COMPLETED" for item in session.tasks):
+            raise ConflictError("Termina primero las actividades anteriores del módulo.")
     if payload.event_type == InteractionEventType.TASK_OPENED and st is not None:
         if st.status == "PENDING":
             st.status = "OPEN"
             st.opened_at = now
     elif payload.event_type == InteractionEventType.TASK_COMPLETED and st is not None:
+        if st.task.statement.get("curriculum"):
+            answered = {r.question_id for r in await curriculum_responses(db, session.id, st.task_id)}
+            if any(q["id"] not in answered for q in st.task.statement["questions"]):
+                raise ConflictError("Registra una respuesta para cada pregunta antes de terminar.")
         st.status = "COMPLETED"
         st.completed_at = now
     elif payload.event_type == InteractionEventType.TASK_ABANDONED and st is not None:
@@ -464,6 +525,33 @@ async def submit_response(
     st = session_task(session, payload.task_id)
     task = st.task
     question = find_question(task, payload.question_id)
+    phase = question.get("phase")
+    autonomous = False
+    if phase:
+        if phase == "assessment":
+            reasoning = payload.content.get("reasoning")
+            if not isinstance(reasoning, str) or not reasoning.strip() or len(reasoning) > 2000:
+                raise AppError("Incluye un procedimiento de hasta 2000 caracteres.")
+        await db.refresh(session, attribute_names=["status"], with_for_update=True)
+        ensure_active(session)
+        await db.refresh(st, attribute_names=["status"])
+        if st.status == "COMPLETED":
+            raise ConflictError("La actividad ya está terminada.")
+        if any(item.order_index < st.order_index and item.status != "COMPLETED" for item in session.tasks):
+            raise ConflictError("Termina primero las actividades anteriores del módulo.")
+        if payload.representation.value not in question["representations"]:
+            raise AppError("Usa el formato de respuesta indicado para esta pregunta.")
+        previous = await curriculum_responses(db, session.id, task.id)
+        answered = {r.question_id for r in previous}
+        questions = task.statement["questions"]
+        position = questions.index(question)
+        if any(q["id"] not in answered for q in questions[:position] if q["phase"] != phase):
+            raise ConflictError("Completa primero las fases anteriores.")
+        autonomous = phase == "assessment" and not assessment_started_review(questions, previous)
+        if autonomous and question["id"] in answered:
+            raise ConflictError("Podrás revisar esta respuesta cuando termines la resolución autónoma.")
+        if payload.representation.value == "VERBAL" and not str(payload.content["text"]).strip():
+            raise AppError("Escribe tu respuesta antes de continuar.")
     if st.status == "PENDING":
         st.status = "OPEN"
         st.opened_at = utcnow()
@@ -480,16 +568,29 @@ async def submit_response(
     attempt_number = (attempts or 0) + 1
     if payload.is_edit_of is not None:
         original = await db.get(StudentResponse, payload.is_edit_of)
-        if original is None or original.session_id != session.id:
+        if original is None or (
+            original.session_id != session.id
+            or original.task_id != task.id
+            or original.question_id != payload.question_id
+        ):
             raise NotFoundError("La respuesta que intentas editar no existe.")
 
     rule = task.solution.get("expression")
+    answers = task.solution.get("answer_by_question", {})
+    if payload.question_id in answers:
+        rule = str(answers[payload.question_id])
+        if isinstance(answers[payload.question_id], int):
+            question = {**question, "position": 1}
     evaluation = evaluate_response(
         rule=str(rule) if rule else None,
         question=question,
         representation=payload.representation.value,
         content=payload.content,
     )
+    if isinstance(answers.get(payload.question_id), int) and evaluation.error_pattern == "MISSING_CONSTANT":
+        evaluation.error_pattern = "OTHER"
+    if phase == "assessment":
+        evaluation.detail["mode"] = "autonomous" if autonomous else "review"
     response = StudentResponse(
         session_id=session.id,
         task_id=task.id,
@@ -510,6 +611,18 @@ async def submit_response(
         event_type = InteractionEventType.STUDENT_REATTEMPT
     else:
         event_type = InteractionEventType.STUDENT_RESPONSE
+    observation = payload.client_meta.model_dump(exclude_none=True)
+    if phase:
+        curriculum = task.statement["curriculum"]
+        observation.update(
+            {
+                "module": curriculum["module"],
+                "topic": question.get("topic", curriculum["topic"]),
+                "task_version": task.version,
+                "phase": phase,
+                "attempt": attempt_number,
+            }
+        )
     interaction = await record_event(
         db,
         session,
@@ -518,9 +631,9 @@ async def submit_response(
         student_response={"question_id": payload.question_id, **payload.content},
         response_id=response.id,
         representation=payload.representation.value,
-        client_meta=payload.client_meta,
+        client_meta=observation,
     )
-    if evaluation.correct is False:
+    if evaluation.correct is False and not autonomous:
         await record_event(
             db,
             session,
@@ -531,6 +644,9 @@ async def submit_response(
             response_id=response.id,
             representation=payload.representation.value,
         )
+
+    if phase in {"activation", "reflection"} or autonomous:
+        return response, evaluation, TutorOutcome(None, None, StudentState.EXPLORATION)
 
     if payload.representation.value == "VERBAL":
         await enrich_with_ai_interpretation(db, session, task, interaction, str(payload.content.get("text", "")))
@@ -590,6 +706,17 @@ async def request_help(
 ) -> tuple[Interaction, TutorOutcome]:
     ensure_active(session)
     st = session_task(session, task_id)
+    if st.task.statement.get("curriculum"):
+        responses = await curriculum_responses(db, session.id, task_id)
+        question = find_question(st.task, question_id) if question_id else None
+        if not question or question.get("phase") in {"activation", "reflection"}:
+            raise ConflictError("Selecciona una pregunta de práctica o revisión.")
+        if question["id"] not in {response.question_id for response in responses}:
+            raise ConflictError("Registra un intento antes de pedir orientación.")
+        if question.get("phase") == "assessment" and not assessment_started_review(
+            st.task.statement["questions"], responses
+        ):
+            raise ConflictError("La ayuda estará disponible al terminar la resolución autónoma.")
     interaction = await record_event(
         db,
         session,
