@@ -84,7 +84,7 @@ def build_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessio
 async def check_database(engine: AsyncEngine) -> bool:
     async with engine.connect() as conn:
         result = await conn.execute(text("SELECT 1"))
-        return result.scalar_one() == 1
+        return bool(result.scalar_one() == 1)
 
 
 async def get_db_session(
